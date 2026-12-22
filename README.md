@@ -108,6 +108,7 @@ Run `reprojob --version` to print the installed version, or `reprojob <subcomman
 | Command | Flags | Purpose |
 |---|---|---|
 | `reprojob --version` | — | Print the installed `reprojob` version and exit |
+| `reprojob new JOB` | `--description TEXT`, `--path PATH` (repeatable), `--workdir DIR`, `--timeout-minutes N`, `--root DIR`, `--jobs-dir DIR`, `--config FILE`, `-- COMMAND...` | Write a new validated job file without overwriting or following symlinks | | `reprojob new JOB` | `--description TEXT`, `--path PATH` (repeatable), `--workdir DIR`, `--timeout-minutes N`, `--root DIR`, `--jobs-dir DIR`, `--config FILE`, `-- COMMAND...` | Write a new validated job file without overwriting or following symlinks |
 | `reprojob run [JOB]` | `--list`, `--root DIR`, `--jobs-dir DIR`, `--config FILE`, `--out DIR`, `--keep-work`, `--data-mode {symlink,hardlink,copy}` | List or execute a named compute job in an isolated working copy (default `--out`: `<root>/out/compute/<job>-<utc>-<id>`) |
 | `reprojob fetch JOB` | `--root DIR`, `--jobs-dir DIR`, `--config FILE`, `--remote NAME` | Fetch a job's configured Git data branches by resolved commit SHA and write content inventories under `<data_dir>/.reprojob-inventories/` |
 | `reprojob kaggle build JOB` | `--owner USER` (req), `--out DIR` (req), `--root DIR`, `--jobs-dir DIR`, `--config FILE` | Build a deterministic offline Kaggle kernel folder from committed `HEAD` |
