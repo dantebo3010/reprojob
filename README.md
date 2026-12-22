@@ -52,6 +52,8 @@ python -m pip install -e .
 
 *(Use `python -m pip install -e ".[dev]"` if you also want `pytest` and `ruff`.)*
 
+To write your own job file instead of editing JSON by hand, run `reprojob new train --description "Train the model" --path src --path data/train.csv --timeout-minutes 30 -- python src/train.py`, then `reprojob run train`. `reprojob new` validates the spec exactly as `reprojob run` would before writing `<jobs-dir>/train.json`, and refuses to overwrite an existing file or write through a symlinked jobs directory.
+
 ### 2. List and run the deterministic smoke job
 
 ```bash
