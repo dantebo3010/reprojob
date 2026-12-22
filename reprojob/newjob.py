@@ -17,8 +17,8 @@ import os
 import sys
 from pathlib import Path
 
-from .config import load_config, resolve_jobs_dir
-from .run import JobError, parse_job_bytes
+from .config import ConfigError, load_config, validate_relpath
+from .run import JOB_NAME, JobError, parse_job_bytes
 
 _ROOT_MARKERS = (".git", "reprojob.toml", "reprojob.json", "pyproject.toml")
 
@@ -41,18 +41,9 @@ def _default_workdir(root: Path, paths: list[str]) -> str | None:
 
 
 def _symlink_between(root: Path, jobs_dir: Path) -> Path | None:
-    """First symlink on the way from *root* to *jobs_dir*, if any.
-
-    Only components at or below the root are checked: ancestors above it
-    (such as ``/var`` on macOS) are routinely symlinks and are not the
-    user's doing.  A jobs directory outside the root is checked itself.
-    """
-    try:
-        relative = jobs_dir.relative_to(root)
-    except ValueError:
-        return jobs_dir if jobs_dir.is_symlink() else None
+    """First symlink on the way from *root* to *jobs_dir*, if any."""
     current = root
-    for part in relative.parts:
+    for part in jobs_dir.relative_to(root).parts:
         current = current / part
         if current.is_symlink():
             return current
@@ -74,13 +65,11 @@ def _write_new_file(root: Path, jobs_dir: Path, filename: str, raw: bytes) -> Pa
         flags |= os.O_NOFOLLOW
     try:
         if os.name == "posix":
+            # Traverse from the root one component at a time so a parent
+            # swapped for a symlink after the check above is not followed.
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                parts = jobs_dir.relative_to(root).parts
-            except ValueError:
-                parts = ()
-            fd = os.open(root if parts else jobs_dir, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                for part in parts:
+                for part in jobs_dir.relative_to(root).parts:
                     next_fd = os.open(
                         part,
                         os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
@@ -91,7 +80,7 @@ def _write_new_file(root: Path, jobs_dir: Path, filename: str, raw: bytes) -> Pa
                 file_fd = os.open(filename, flags, 0o644, dir_fd=fd)
             finally:
                 os.close(fd)
-        else:
+        else:  # Windows: no O_NOFOLLOW/dir_fd; the checks above still apply.
             file_fd = os.open(target, flags, 0o644)
     except FileExistsError:
         raise JobError(f"{target} already exists; refusing to overwrite it") from None
@@ -126,17 +115,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workdir", help="working directory inside one of the paths")
     ap.add_argument("--timeout-minutes", type=int, default=60)
     ap.add_argument("--root", help="repository root (default: discovered from cwd)")
-    ap.add_argument("--jobs-dir", help="jobs directory (default: from config)")
+    ap.add_argument("--jobs-dir", help="jobs directory inside the root (default: config)")
     ap.add_argument("--config", help="config file path")
     args = ap.parse_args(option_argv)
     try:
+        if not JOB_NAME.fullmatch(args.name):
+            raise JobError(f"invalid job name: {args.name!r}")
         if not command:
             raise JobError("no command given; put it after --, e.g. -- python train.py")
         root = _find_root(Path(args.root) if args.root else Path.cwd())
         if not root.is_dir():
             raise JobError(f"root is not a directory: {root}")
         cfg = load_config(root, args.config)
-        jobs_dir = resolve_jobs_dir(root, cfg, args.jobs_dir)
+        jobs_dir = root / validate_relpath(args.jobs_dir or cfg.jobs_dir, "jobs_dir")
         paths = list(dict.fromkeys(args.paths or []))
         workdir = args.workdir
         if not paths and workdir:
@@ -159,9 +150,10 @@ def main(argv: list[str] | None = None) -> int:
         }
         raw = (json.dumps(spec, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         target = jobs_dir / f"{args.name}.json"
+        # Validate exactly as `reprojob run` would, before writing anything.
         parse_job_bytes(args.name, raw, source=str(target), config=cfg)
         written = _write_new_file(root, jobs_dir, target.name, raw)
-    except JobError as exc:
+    except (JobError, ConfigError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(f"wrote {written}")
